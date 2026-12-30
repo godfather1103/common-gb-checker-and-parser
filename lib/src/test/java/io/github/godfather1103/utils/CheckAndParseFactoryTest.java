@@ -132,7 +132,16 @@ class CheckAndParseFactoryTest {
         );
         assertTrue(
                 checkAndParse.check("91100000100003962T"),
-                "登记管理机关行政区划码为100000的代码校验出错"
+                "登记管理机关为国家局本级，行政区划码为100000的代码校验出错"
+        );
+        // 登记管理部门/机构类别为字母的合法组合(A-中央军委改革和编制办公室，军队事业单位)
+        assertTrue(
+                checkAndParse.check("A1110000BCDEFGHJKD"),
+                "字母前缀的合法组合应通过校验"
+        );
+        assertTrue(
+                checkAndParse.check("a1110000bcdefghjkd"),
+                "字母前缀的小写代码应忽略大小写通过校验"
         );
         // 加权和除以31余0时校验码为0
         assertTrue(
@@ -164,6 +173,21 @@ class CheckAndParseFactoryTest {
         assertFalse(
                 checkAndParse.check("91A10000802100433B"),
                 "行政区划码出现非数字不通过校验"
+        );
+        // 全0的占位号码(银行流水中常见)不通过校验
+        assertFalse(
+                checkAndParse.check("000000000000000000"),
+                "全0的占位号码不通过校验"
+        );
+        // 前缀不在表2、表3范围内(机构编制无8类别)，即使校验码正确也不通过
+        assertFalse(
+                checkAndParse.check("18440300192203821Q"),
+                "非法的登记管理部门/机构类别组合不通过校验"
+        );
+        // 行政区划码99开头不在GB/T 2260省份范围内，即使校验码正确也不通过
+        assertFalse(
+                checkAndParse.check("919999991922038218"),
+                "非法的行政区划码不通过校验"
         );
         assertFalse(
                 checkAndParse.check("91110000802100433"),
@@ -206,33 +230,68 @@ class CheckAndParseFactoryTest {
     @Test
     void testTyshxydmCheckSum() {
         BaseCheckAndParse checkAndParse = CheckAndParseFactory.find(Constant.CHECK_TYSHXYDM);
-        // 任意的17位前缀在字符集中有且只有一个合法校验码，其全小写形态同样通过校验
         String charSet = "0123456789ABCDEFGHJKLMNPQRTUWXY";
+        // GB 32100-2015表2、表3规定的登记管理部门代码跟机构类别代码组合
+        List<String> validPrefixes = Arrays.asList(
+                "11", "12", "13", "19", "21", "29", "31", "32", "33", "34", "35", "39",
+                "41", "49", "51", "52", "53", "59", "61", "62", "69", "71", "72", "79",
+                "81", "89", "91", "92", "93", "A1", "A9", "N1", "N2", "N3", "N9", "Y1");
+        // GB/T 2260的省级头两位
+        String[] provinces = {
+                "11", "12", "13", "14", "15", "21", "22", "23", "31", "32", "33", "34", "35", "36", "37",
+                "41", "42", "43", "44", "45", "46", "50", "51", "52", "53", "54",
+                "61", "62", "63", "64", "65", "66", "71", "81", "82", "83"};
         Random random = new Random(20261230L);
         for (int n = 0; n < 100; n++) {
-            StringBuilder sb = new StringBuilder(17);
-            for (int i = 0; i < 17; i++) {
-                if (i >= 2 && i < 8) {
-                    // 第3~8位为6位数字
-                    sb.append((char) ('0' + random.nextInt(10)));
-                } else {
-                    sb.append(charSet.charAt(random.nextInt(charSet.length())));
+            String prefix = validPrefixes.get(random.nextInt(validPrefixes.size()));
+            // 登记管理机关为国家局本级时行政区划码为100000
+            String xzqh;
+            if (random.nextInt(4) == 0) {
+                xzqh = "100000";
+            } else {
+                StringBuilder tmp = new StringBuilder(provinces[random.nextInt(provinces.length)]);
+                for (int i = 0; i < 4; i++) {
+                    tmp.append((char) ('0' + random.nextInt(10)));
                 }
+                xzqh = tmp.toString();
             }
+            StringBuilder body = new StringBuilder(9);
+            for (int i = 0; i < 9; i++) {
+                body.append(charSet.charAt(random.nextInt(charSet.length())));
+            }
+            String base = prefix + xzqh + body;
+            // 合法前缀跟行政区划码下，17位前缀有且只有一个合法校验码
             int count = 0;
             String valid = null;
             for (int i = 0; i < charSet.length(); i++) {
-                if (checkAndParse.check(sb.toString() + charSet.charAt(i))) {
+                if (checkAndParse.check(base + charSet.charAt(i))) {
                     count++;
                     valid = String.valueOf(charSet.charAt(i));
                 }
             }
-            assertEquals(1, count, "前17位" + sb + "应有且只有一个合法校验码");
+            assertEquals(1, count, "前17位" + base + "应有且只有一个合法校验码");
             // 忽略大小写，全小写形态同样通过校验
             assertTrue(
-                    checkAndParse.check((sb.toString() + valid).toLowerCase(Locale.ROOT)),
-                    "前17位" + sb + "的全小写形态应通过校验"
+                    checkAndParse.check((base + valid).toLowerCase(Locale.ROOT)),
+                    "前17位" + base + "的全小写形态应通过校验"
             );
+        }
+        // 非法的部门/机构类别组合或非法的行政区划码，任何校验码都不能通过校验
+        List<String> invalidBase = Arrays.asList(
+                "00440300192203821",
+                "18440300192203821",
+                "94440300192203821",
+                "Y2440300192203821",
+                "91999999192203821",
+                "911044030192203821");
+        for (String base : invalidBase) {
+            int count = 0;
+            for (int i = 0; i < charSet.length(); i++) {
+                if (checkAndParse.check(base + charSet.charAt(i))) {
+                    count++;
+                }
+            }
+            assertEquals(0, count, "非法前缀或行政区划码" + base + "不应有任何校验码通过");
         }
     }
 
