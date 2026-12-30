@@ -32,7 +32,7 @@ dependencies {
 }
 
 group = "io.github.godfather1103"
-version = "1.0.6"
+version = "1.0.7"
 description = "按照GB提取跟解析内容的库"
 
 // Apply a specific Java toolchain to ease working on different environments.
