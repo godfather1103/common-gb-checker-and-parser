@@ -20,4 +20,5 @@ public class Constant {
     public static final String CHECK_CAR = "car";
     public static final String CHECK_ZGDLSHJ = "zgdlsjh";
     public static final String CHECK_PHONE = "phone";
+    public static final String CHECK_TYSHXYDM = "tyshxydm";
 }

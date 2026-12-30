@@ -5,6 +5,13 @@ import io.github.godfather1103.service.BaseCheckAndParse;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Locale;
+import java.util.Random;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -104,6 +111,129 @@ class CheckAndParseFactoryTest {
     void testXzqh() {
         BaseCheckAndParse checkAndParse = CheckAndParseFactory.find(Constant.CHECK_XZQH);
         System.out.println(checkAndParse.desensitizationData("510802"));
+    }
+
+    @Test
+    void testTyshxydm() {
+        BaseCheckAndParse checkAndParse = CheckAndParseFactory.find(Constant.CHECK_TYSHXYDM);
+        // 标准GB 32100-2015附录B中的计算实例
+        assertTrue(
+                checkAndParse.check("91350100M000100Y43"),
+                "标准附录中的计算实例校验出错"
+        );
+        assertTrue(
+                checkAndParse.check("91110000802100433B"),
+                "校验码为字母的代码校验出错"
+        );
+        System.out.println("91110000802100433B:" + checkAndParse.desensitizationData("91110000802100433B"));
+        assertTrue(
+                checkAndParse.check("914403001922038216"),
+                "全数字的代码校验出错"
+        );
+        assertTrue(
+                checkAndParse.check("91100000100003962T"),
+                "登记管理机关行政区划码为100000的代码校验出错"
+        );
+        // 加权和除以31余0时校验码为0
+        assertTrue(
+                checkAndParse.check("9111000080210043L0"),
+                "校验码为0的代码校验出错"
+        );
+        assertFalse(
+                checkAndParse.check("91110000802100433C"),
+                "这个应该是错误的校验码"
+        );
+        // 忽略大小写，小写的代码同样通过校验
+        assertTrue(
+                checkAndParse.check("91110000802100433b"),
+                "小写的代码应忽略大小写通过校验"
+        );
+        assertTrue(
+                checkAndParse.check("91350100m000100y43"),
+                "主体标识码含小写字母的代码应忽略大小写通过校验"
+        );
+        assertEquals(
+                "9111**********433b",
+                checkAndParse.desensitizationData("91110000802100433b"),
+                "小写代码的脱敏结果应保留原大小写"
+        );
+        assertFalse(
+                checkAndParse.check("91O10000802100433B"),
+                "字符集之外的字母O不通过校验"
+        );
+        assertFalse(
+                checkAndParse.check("91A10000802100433B"),
+                "行政区划码出现非数字不通过校验"
+        );
+        assertFalse(
+                checkAndParse.check("91110000802100433"),
+                "位数不足不通过校验"
+        );
+        assertFalse(
+                checkAndParse.check("91110000802100433BB"),
+                "位数超出不通过校验"
+        );
+        assertFalse(
+                checkAndParse.check(""),
+                "空串不通过校验"
+        );
+        Assertions.assertThrows(RuntimeException.class, () -> System.out.println("null:" + checkAndParse.desensitizationData(null)));
+        System.out.println("null:" + checkAndParse.desensitizationData(null, true));
+        Assertions.assertThrows(RuntimeException.class, () -> checkAndParse.desensitizationData("91110000802100433C"));
+        // 校验码错误的跟紧邻字母数字的不会被解析出来，小写的按原样解析出来
+        List<String> result = checkAndParse.parse("统一社会信用代码91110000802100433B，\n" +
+                "全数字代码914403001922038216，\n" +
+                "校验码错误的91110000802100433C，\n" +
+                "小写的91110000802100433b，\n" +
+                "紧邻字母数字的GB914403001922038216\n");
+        System.out.println(result);
+        assertEquals(
+                Arrays.asList("91110000802100433B", "914403001922038216", "91110000802100433b"),
+                result
+        );
+        // 重复的代码排重后只解析一次
+        assertEquals(
+                Collections.singletonList("91110000802100433B"),
+                checkAndParse.parse("91110000802100433B 91110000802100433B")
+        );
+        // 排重按字符串字面值进行，仅大小写不同的代码视为两个
+        assertEquals(
+                Arrays.asList("91110000802100433B", "91110000802100433b"),
+                checkAndParse.parse("91110000802100433B 91110000802100433b")
+        );
+    }
+
+    @Test
+    void testTyshxydmCheckSum() {
+        BaseCheckAndParse checkAndParse = CheckAndParseFactory.find(Constant.CHECK_TYSHXYDM);
+        // 任意的17位前缀在字符集中有且只有一个合法校验码，其全小写形态同样通过校验
+        String charSet = "0123456789ABCDEFGHJKLMNPQRTUWXY";
+        Random random = new Random(20261230L);
+        for (int n = 0; n < 100; n++) {
+            StringBuilder sb = new StringBuilder(17);
+            for (int i = 0; i < 17; i++) {
+                if (i >= 2 && i < 8) {
+                    // 第3~8位为6位数字
+                    sb.append((char) ('0' + random.nextInt(10)));
+                } else {
+                    sb.append(charSet.charAt(random.nextInt(charSet.length())));
+                }
+            }
+            int count = 0;
+            String valid = null;
+            for (int i = 0; i < charSet.length(); i++) {
+                if (checkAndParse.check(sb.toString() + charSet.charAt(i))) {
+                    count++;
+                    valid = String.valueOf(charSet.charAt(i));
+                }
+            }
+            assertEquals(1, count, "前17位" + sb + "应有且只有一个合法校验码");
+            // 忽略大小写，全小写形态同样通过校验
+            assertTrue(
+                    checkAndParse.check((sb.toString() + valid).toLowerCase(Locale.ROOT)),
+                    "前17位" + sb + "的全小写形态应通过校验"
+            );
+        }
     }
 
 }
